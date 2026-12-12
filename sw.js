@@ -1,6 +1,6 @@
 /* LabourPro Proximity - offline cache. Bump VERSION whenever index.html changes
  * so installed copies pick up the new page. */
-const VERSION = 'labourpro-v4';
+const VERSION = 'labourpro-v6';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

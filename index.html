@@ -122,12 +122,14 @@
       <li>Remove the magnet, then press Zero.</li>
       <li>Magnet at the first known height: enter it and press Set point 1.</li>
       <li>Magnet at a second height, about twice the first: enter it and press Set point 2.</li>
+      <li>Points 1 and 2 are remembered by the sensor. Press Zero again whenever the sensor is moved.</li>
     </ol>
     <div class="row"><label>1. No magnet nearby</label><button data-cmd="z">Zero background</button></div>
     <div class="row"><label for="h1">2. First height (mm)</label><input id="h1" type="number" inputmode="decimal" value="60" min="1" max="400"><button id="btnC1">Set point 1</button></div>
     <div class="row"><label for="h2">3. Second height (mm)</label><input id="h2" type="number" inputmode="decimal" value="120" min="1" max="400"><button id="btnC2">Set point 2</button></div>
     <div class="row"><label>Magnet axis model: <span id="axisName">--</span></label><button data-cmd="a">Change axis</button></div>
     <div class="row"><label>Calibration details in the log</label><button data-cmd="C">Show calibration</button></div>
+    <div class="row"><label>Calibration is kept when the sensor is switched off</label><button id="btnErase">Clear saved calibration</button></div>
     <div class="sens" id="sens"></div>
     <div id="log"></div>
   </details>
@@ -147,7 +149,9 @@ const staleMs = () => Math.max(2000, 3 * periodMs);
 /* ------------------------------ transports ------------------------------ */
 class SerialTransport {               /* Web Serial (Chrome desktop, Chrome 148+ on Android) */
   async open() {
-    this.port = await navigator.serial.requestPort();
+    /* Reuse a port the user has already allowed, so later connects are one tap. */
+    const known = await navigator.serial.getPorts();
+    this.port = known.length === 1 ? known[0] : await navigator.serial.requestPort();
     await this.port.open({ baudRate: 115200 });
     try { await this.port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch (e) {}
     this.writer = this.port.writable.getWriter();
@@ -173,7 +177,10 @@ class SerialTransport {               /* Web Serial (Chrome desktop, Chrome 148+
 
 class UsbCdcTransport {               /* WebUSB fallback: drives the dongle's CDC-ACM interface directly */
   async open() {
-    this.dev = await navigator.usb.requestDevice({ filters: [] });
+    /* Reuse a dongle the user has already allowed; otherwise show only
+     * Espressif devices (USB vendor 0x303A) in the picker. */
+    const known = (await navigator.usb.getDevices()).filter(d => d.vendorId === 0x303A);
+    this.dev = known.length === 1 ? known[0] : await navigator.usb.requestDevice({ filters: [{ vendorId: 0x303A }] });
     await this.dev.open();
     if (this.dev.configuration === null) await this.dev.selectConfiguration(1);
     let comm = null, data = null;
@@ -210,7 +217,7 @@ class UsbCdcTransport {               /* WebUSB fallback: drives the dongle's CD
 }
 
 class DemoTransport {                 /* ?demo : synthetic data, for trying the page without hardware */
-  async open() { this.name = 'demo'; this.t0 = Date.now(); this.cal = 0; this.bg = 0; this.period = 200; }
+  async open() { this.name = 'demo'; this.t0 = Date.now(); this.cal = 2; this.bg = 2; this.period = 200; }
   async readLoop(onBytes) {
     const enc = new TextEncoder(); let seq = 0;
     while (!this.closing) {
@@ -228,6 +235,7 @@ class DemoTransport {                 /* ?demo : synthetic data, for trying the 
   async write(bytes) {
     const c = new TextDecoder().decode(bytes)[0];
     if (c === 'z') this.bg = 1; if (c === 'c') this.cal = 1; if (c === 'k' && this.cal) this.cal = 2;
+    if (c === 'e') { this.bg = 0; this.cal = 0; }
     if (c === 'f') this.period = 50; if (c === 'i') this.period = 2000; if (c === 'u') this.period = 200;
   }
   async close() { this.closing = true; }
@@ -280,7 +288,7 @@ function onP(f) {
   if (f.length === 13 + 2 * n) { const pm = parseInt(f[12 + 2 * n], 10); if (pm > 0 && pm < 60000) periodMs = pm; syncRate(); }
   const num = s => (s === '' ? null : parseFloat(s));
   last = { valid: f[2] === '1', h: parseFloat(f[3]), conf: parseFloat(f[4]), nUsed: +f[5], nSat: +f[6],
-           cal: +f[7], bg: f[8] === '1', off: parseFloat(f[9]), axis: +f[10], n,
+           cal: +f[7], bg: +f[8], off: parseFloat(f[9]), axis: +f[10], n,
            B: f.slice(12, 12 + n).map(parseFloat), hs: f.slice(12 + n, 12 + 2 * n).map(num) };
   if (!isFinite(last.h) || !isFinite(last.conf)) { last = null; return; }
   lastPms = Date.now();
@@ -368,7 +376,8 @@ function renderChips() {
   }
   const fresh = last && Date.now() - lastPms < staleMs();
   if (!fresh) { chip('cBg', 'Background: --'); chip('cCal', 'Calibration: --'); chip('cConf', 'Confidence: --'); return; }
-  chip('cBg', last.bg ? 'Background: set' : 'Background: not set', last.bg ? 'good' : 'warn');
+  chip('cBg', last.bg === 1 ? 'Background: set' : last.bg === 2 ? 'Background: restored, press Zero in position' : 'Background: not set',
+       last.bg === 1 ? 'good' : 'warn');
   chip('cCal', last.cal === 2 ? 'Calibration: 2-point, offset ' + (last.off >= 0 ? '+' : '') + last.off.toFixed(1) + ' mm'
              : last.cal === 1 ? 'Calibration: 1-point' : 'Calibration: none', last.cal === 2 ? 'good' : 'warn');
   chip('cConf', 'Confidence: ' + (last.valid ? Math.round(last.conf * 100) + '%' : '--'),
@@ -480,20 +489,22 @@ async function connect(forceUsb) {
   showMsg('');
   const demo = new URLSearchParams(location.search).has('demo');
   let t;
+  /* Chrome on Android lists only Bluetooth devices as serial ports, so the
+   * dongle is opened through WebUSB there. Everywhere else the system's own
+   * serial driver holds the dongle and Web Serial is the way in. */
+  const android = /Android/i.test(navigator.userAgent);
   if (demo) t = new DemoTransport();
+  else if (android && 'usb' in navigator && !connect.trySerial) t = new UsbCdcTransport();
   else if ('serial' in navigator && !forceUsb) t = new SerialTransport();
   else if ('usb' in navigator) t = new UsbCdcTransport();
   else { showMsg('This browser cannot talk to USB devices. Use Chrome on Android or on a computer, and open the page over https.'); return; }
   try { await t.open(); }
   catch (e) {
-    connect.tryUsb = false;
-    const android = /Android/i.test(navigator.userAgent);
+    connect.tryUsb = false; connect.trySerial = false;
     if (e.name === 'NotFoundError') {            /* picker closed, or nothing listed */
-      /* The second method (WebUSB) only works where the system has no serial
-       * driver of its own holding the dongle, which in practice means Android. */
-      if (!forceUsb && t instanceof SerialTransport && 'usb' in navigator && android) {
-        showMsg('No device chosen. If the dongle was not listed, press Connect again to try the other USB method.');
-        connect.tryUsb = true;
+      if (android && t instanceof UsbCdcTransport && 'serial' in navigator) {
+        showMsg('No device chosen. Check the dongle and its cable, then press Connect. (Pressing Connect now tries the other USB method.)');
+        connect.trySerial = true;
       } else {
         showMsg('No device chosen. Close any other program using the dongle (such as a serial monitor), then press Connect and pick its port.');
       }
@@ -504,7 +515,7 @@ async function connect(forceUsb) {
     else showMsg('Could not open the dongle: ' + e.message);
     return;
   }
-  tr = t; connected = true; rxbuf = ''; last = null; link = null; sendChain = Promise.resolve(); connect.tryUsb = false;
+  tr = t; connected = true; rxbuf = ''; last = null; link = null; sendChain = Promise.resolve(); connect.tryUsb = false; connect.trySerial = false;
   $('btnConnect').textContent = 'Disconnect'; $('btnConnect').classList.remove('primary');
   log('connected (' + t.name + ')');
   keepAwake(); render();
@@ -530,6 +541,7 @@ function calPoint(letter, inputId) {
 }
 $('btnC1').onclick = () => calPoint('c', 'h1');
 $('btnC2').onclick = () => calPoint('k', 'h2');
+$('btnErase').onclick = () => { if (connected && confirm('Erase the saved calibration and background from the sensor?')) send('e'); };
 $('win').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   windowS = +b.dataset.s; document.querySelectorAll('#win button').forEach(x => x.classList.toggle('on', x === b)); drawPlot();
