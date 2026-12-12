@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10202b">
+<title>LabourPro Proximity</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #f3f5f7; --card: #ffffff; --ink: #14212b; --muted: #5d6b76; --line: #d9dfe4;
+    --accent: #0b6e8f; --good: #1f7a45; --warn: #a45f00; --bad: #b3261e; --plot: #0b6e8f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d151b; --card: #16222b; --ink: #e8eef2; --muted: #93a3af; --line: #2a3945;
+            --accent: #4db6d6; --good: #5fc98a; --warn: #f0b35a; --bad: #ff8a80; --plot: #4db6d6; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: 12px max(12px, env(safe-area-inset-right)) 24px max(12px, env(safe-area-inset-left));
+    max-width: 900px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; font-weight: 650; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 10px; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #06222c; } }
+  button:disabled { opacity: .45; cursor: default; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .readout { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  #dist { font-size: 76px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+  #dist.stale { color: var(--muted); }
+  #unit { font-size: 24px; color: var(--muted); }
+  #state { font-size: 17px; font-weight: 600; margin-top: 6px; min-height: 24px; }
+  #state.good { color: var(--good); } #state.warn { color: var(--warn); } #state.bad { color: var(--bad); }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip { font-size: 13px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .chip.good { color: var(--good); border-color: var(--good); }
+  .chip.warn { color: var(--warn); border-color: var(--warn); }
+  .chip.bad  { color: var(--bad);  border-color: var(--bad); }
+  .plothead { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .plothead b { flex: 1; font-weight: 600; }
+  .seg button { min-height: 36px; padding: 6px 10px; border-radius: 8px; font-size: 14px; }
+  .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { .seg button.on { color: #06222c; } }
+  canvas { width: 100%; height: 280px; display: block; touch-action: pan-y; }
+  details summary { font-weight: 600; cursor: pointer; padding: 4px 0; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .row label { flex: 1 1 110px; color: var(--muted); font-size: 14px; }
+  .row input { font: inherit; width: 90px; min-height: 44px; padding: 8px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .row button { flex: 0 0 auto; }
+  .steps { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+  #log { font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
+    max-height: 220px; overflow: auto; background: var(--bg); border-radius: 8px; padding: 8px; margin-top: 8px; color: var(--muted); }
+  .sens { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); margin-top: 10px; white-space: pre; overflow-x: auto; }
+  #btnCtx { width: 100%; min-height: 64px; font-size: 20px; font-weight: 650; border-radius: 14px; margin-bottom: 12px;
+    background: var(--card); border: 2px solid var(--accent); color: var(--accent); }
+  #btnCtx.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+  @media (prefers-color-scheme: dark) { #btnCtx.on { color: #2b0906; } }
+  #ctxSummary { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; }
+  .tablewrap { overflow-x: auto; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 8px; }
+  #msg { color: var(--bad); font-size: 14px; margin: 0 0 10px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LabourPro Proximity</h1>
+  <button id="btnConnect" class="primary">Connect</button>
+</header>
+<p id="msg"></p>
+
+<section class="card">
+  <div class="readout"><span id="dist" class="stale">--</span><span id="unit">mm</span></div>
+  <div id="state">Not connected</div>
+  <div class="bar" title="Confidence"><i id="confbar"></i></div>
+  <div class="chips">
+    <span class="chip" id="cUsb">USB: off</span>
+    <span class="chip" id="cLink">Radio: --</span>
+    <span class="chip" id="cBg">Background: --</span>
+    <span class="chip" id="cCal">Calibration: --</span>
+    <span class="chip" id="cConf">Confidence: --</span>
+  </div>
+</section>
+
+<button id="btnCtx" disabled>Contraction started</button>
+
+<section class="card">
+  <div class="plothead">
+    <b>Distance over time</b>
+    <span class="seg" id="win">
+      <button data-s="60">1 min</button><button data-s="300" class="on">5 min</button><button data-s="1800">30 min</button><button data-s="0">All</button>
+    </span>
+  </div>
+  <canvas id="plot"></canvas>
+  <div class="row">
+    <button id="btnClear">Clear plot</button>
+    <button id="btnCsv">Save CSV</button>
+    <span id="npts" style="color:var(--muted);font-size:14px"></span>
+  </div>
+</section>
+
+<section class="card">
+  <div class="plothead"><b>Contractions</b></div>
+  <div id="ctxSummary">None recorded yet. Press the button when a contraction starts and again when it ends.</div>
+  <div class="tablewrap"><table id="ctxTable"></table></div>
+</section>
+
+<section class="card">
+  <details id="setup">
+    <summary>Setup and calibration</summary>
+    <ol class="steps">
+      <li>Remove the magnet, then press Zero.</li>
+      <li>Magnet at the first known height: enter it and press Set point 1.</li>
+      <li>Magnet at a second height, about twice the first: enter it and press Set point 2.</li>
+    </ol>
+    <div class="row"><label>1. No magnet nearby</label><button data-cmd="z">Zero background</button></div>
+    <div class="row"><label for="h1">2. First height (mm)</label><input id="h1" type="number" inputmode="decimal" value="60" min="1" max="400"><button id="btnC1">Set point 1</button></div>
+    <div class="row"><label for="h2">3. Second height (mm)</label><input id="h2" type="number" inputmode="decimal" value="120" min="1" max="400"><button id="btnC2">Set point 2</button></div>
+    <div class="row"><label>Magnet axis model: <span id="axisName">--</span></label><button data-cmd="a">Change axis</button></div>
+    <div class="row"><label>Calibration details in the log</label><button data-cmd="C">Show calibration</button></div>
+    <div class="sens" id="sens"></div>
+    <div id="log"></div>
+  </details>
+</section>
+
+<footer>Bench / research only. Not a medical device. Not for clinical use.</footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const AXES = ['Normal to board', 'Along strip', 'Across strip'];
+const CTX_AUTO_END_S = 180;          /* a contraction left running is ended after this long */
+const CTX_COLOR = 'rgba(179, 38, 30, 0.16)';
+let periodMs = 200;                 /* stream period reported by the strip */
+const staleMs = () => Math.max(2000, 3 * periodMs);
+
+/* ------------------------------ transports ------------------------------ */
+class SerialTransport {               /* Web Serial (Chrome desktop, Chrome 148+ on Android) */
+  async open() {
+    this.port = await navigator.serial.requestPort();
+    await this.port.open({ baudRate: 115200 });
+    try { await this.port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch (e) {}
+    this.writer = this.port.writable.getWriter();
+    this.name = 'USB serial';
+  }
+  async readLoop(onBytes) {
+    while (this.port && this.port.readable) {
+      this.reader = this.port.readable.getReader();
+      try {
+        for (;;) { const { value, done } = await this.reader.read(); if (done) break; if (value) onBytes(value); }
+      } finally { try { this.reader.releaseLock(); } catch (e) {} }
+      if (this.closing) break;
+    }
+  }
+  async write(bytes) { await this.writer.write(bytes); }
+  async close() {
+    this.closing = true;
+    try { await this.reader.cancel(); } catch (e) {}
+    try { this.writer.releaseLock(); } catch (e) {}
+    try { await this.port.close(); } catch (e) {}
+  }
+}
+
+class UsbCdcTransport {               /* WebUSB fallback: drives the dongle's CDC-ACM interface directly */
+  async open() {
+    this.dev = await navigator.usb.requestDevice({ filters: [] });
+    await this.dev.open();
+    if (this.dev.configuration === null) await this.dev.selectConfiguration(1);
+    let comm = null, data = null;
+    for (const itf of this.dev.configuration.interfaces) {
+      const alt = itf.alternates[0];
+      if (alt.interfaceClass === 0x02 && comm === null) comm = itf.interfaceNumber;
+      if (alt.interfaceClass === 0x0A && data === null) {
+        data = itf.interfaceNumber;
+        for (const ep of alt.endpoints) {
+          if (ep.type !== 'bulk') continue;
+          if (ep.direction === 'in') this.epIn = ep.endpointNumber; else this.epOut = ep.endpointNumber;
+        }
+      }
+    }
+    if (data === null || !this.epIn || !this.epOut) throw new Error('That USB device has no serial (CDC) interface.');
+    this.comm = comm;
+    if (comm !== null && comm !== data) { try { await this.dev.claimInterface(comm); } catch (e) {} }
+    await this.dev.claimInterface(data);
+    if (comm !== null) {
+      const coding = new Uint8Array([0x00, 0xC2, 0x01, 0x00, 0, 0, 8]);      /* 115200 8N1 */
+      try { await this.dev.controlTransferOut({ requestType: 'class', recipient: 'interface', request: 0x20, value: 0, index: comm }, coding); } catch (e) {}
+      try { await this.dev.controlTransferOut({ requestType: 'class', recipient: 'interface', request: 0x22, value: 0x01, index: comm }); } catch (e) {}
+    }
+    this.name = 'USB (WebUSB)';
+  }
+  async readLoop(onBytes) {
+    while (!this.closing) {
+      const r = await this.dev.transferIn(this.epIn, 512);
+      if (r.data && r.data.byteLength) onBytes(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+    }
+  }
+  async write(bytes) { await this.dev.transferOut(this.epOut, bytes); }
+  async close() { this.closing = true; try { await this.dev.close(); } catch (e) {} }
+}
+
+class DemoTransport {                 /* ?demo : synthetic data, for trying the page without hardware */
+  async open() { this.name = 'demo'; this.t0 = Date.now(); this.cal = 0; this.bg = 0; this.period = 200; }
+  async readLoop(onBytes) {
+    const enc = new TextEncoder(); let seq = 0;
+    while (!this.closing) {
+      await new Promise(r => setTimeout(r, Math.max(100, this.period)));
+      const t = (Date.now() - this.t0) / 1000;
+      const h = 95 - t / 12 - (this.period < 1000 ? 9 * Math.abs(Math.sin(t / 2.5)) : 0) + (Math.random() - .5) * 0.6;
+      const sat = h < 40 ? 1 : 0, valid = this.cal ? 1 : 0;
+      const B = 6.5e7 / Math.pow(h + 5.7, 3);
+      let s = `$P,${seq++},${valid},${h.toFixed(1)},${(B / (B + 20) * .9).toFixed(2)},${3 - sat},${sat},${this.cal},${this.bg},5.70,0,3,` +
+              `${(B * .9).toFixed(2)},${B.toFixed(2)},${(B * .9).toFixed(2)},${(h - .4).toFixed(1)},${sat ? '' : h.toFixed(1)},${(h + .4).toFixed(1)},${this.period}\r\n`;
+      if (seq % 5 === 0) s += `$L,1,-58,${seq},0,40\r\n`;
+      onBytes(enc.encode(s));
+    }
+  }
+  async write(bytes) {
+    const c = new TextDecoder().decode(bytes)[0];
+    if (c === 'z') this.bg = 1; if (c === 'c') this.cal = 1; if (c === 'k' && this.cal) this.cal = 2;
+    if (c === 'f') this.period = 50; if (c === 'i') this.period = 2000; if (c === 'u') this.period = 200;
+  }
+  async close() { this.closing = true; }
+}
+
+/* -------------------------------- state --------------------------------- */
+let tr = null, connected = false, rxbuf = '';
+const dec = new TextDecoder(), enc = new TextEncoder();
+let last = null, lastPms = 0, link = null, lastLms = 0, lastMreq = 0;
+let pts = [];                          /* {t (ms epoch), h (mm or null), c, s, x (1 = in contraction)} */
+let ctxs = [];                         /* {t0, t1 (null while running), before, closest, after} */
+let ctxOn = false, lastRateReq = 0;
+let windowS = 300, wakeLock = null, sendChain = Promise.resolve();
+const logLines = [];
+
+function showMsg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }
+function log(t) {
+  logLines.push(t); if (logLines.length > 150) logLines.shift();
+  const el = $('log'); el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight;
+}
+function send(text) {
+  if (!connected) return;
+  sendChain = sendChain.then(() => tr.write(enc.encode(text + '\n'))).catch(e => log('send failed: ' + e.message));
+}
+
+/* ------------------------------- parsing -------------------------------- */
+function onBytes(u8) {
+  rxbuf += dec.decode(u8, { stream: true });
+  let i;
+  while ((i = rxbuf.indexOf('\n')) >= 0) {
+    const line = rxbuf.slice(0, i).replace(/\r/g, '').trim();
+    rxbuf = rxbuf.slice(i + 1);
+    if (line) onLine(line);
+  }
+  if (rxbuf.length > 4000) rxbuf = '';
+}
+function onLine(line) {
+  if (line.startsWith('$P,')) return onP(line.split(','));
+  if (line.startsWith('$L,')) return onL(line.split(','));
+  if (line.startsWith('height =')) return requestMachine();   /* strip is in text mode */
+  log(line);
+}
+function requestMachine() {
+  const now = Date.now();
+  if (now - lastMreq > 2500) { lastMreq = now; send('m'); }
+}
+function onP(f) {
+  const n = parseInt(f[11], 10);
+  if (!(n >= 1 && n <= 8) || (f.length !== 12 + 2 * n && f.length !== 13 + 2 * n)) return;   /* damaged line */
+  if (f.length === 13 + 2 * n) { const pm = parseInt(f[12 + 2 * n], 10); if (pm > 0 && pm < 60000) periodMs = pm; syncRate(); }
+  const num = s => (s === '' ? null : parseFloat(s));
+  last = { valid: f[2] === '1', h: parseFloat(f[3]), conf: parseFloat(f[4]), nUsed: +f[5], nSat: +f[6],
+           cal: +f[7], bg: f[8] === '1', off: parseFloat(f[9]), axis: +f[10], n,
+           B: f.slice(12, 12 + n).map(parseFloat), hs: f.slice(12 + n, 12 + 2 * n).map(num) };
+  if (!isFinite(last.h) || !isFinite(last.conf)) { last = null; return; }
+  lastPms = Date.now();
+  pts.push({ t: lastPms, h: last.valid ? last.h : null, c: last.conf, s: last.nSat, x: ctxOn ? 1 : 0 });
+  if (ctxOn && last.valid) { const c = ctxs[ctxs.length - 1]; if (c.closest === null || last.h < c.closest) c.closest = last.h; }
+  if (pts.length > 250000) pts.splice(0, 50000);
+  render();
+}
+function onL(f) {
+  if (f.length < 6) return;
+  link = { up: f[1] === '1', rssi: +f[2], pk: +f[3], lost: +f[4], age: +f[5] };
+  lastLms = Date.now();
+  if (link.up && Date.now() - lastPms > 3000) requestMachine();
+  renderChips();
+}
+
+/* ----------------------------- contractions ----------------------------- */
+/* The strip reads at its usual rate during a contraction and slowly between them. The app
+ * keeps asking until the strip reports the wanted rate (it may have been reset). */
+function syncRate() {
+  const want = ctxOn ? 'u' : 'i', ok = ctxOn ? periodMs <= 200 : periodMs > 200;
+  const now = Date.now();
+  if (!ok && connected && now - lastRateReq > 2500) { lastRateReq = now; send(want); }
+}
+function median(a) { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+function validBetween(ta, tb) { const out = []; for (let i = pts.length - 1; i >= 0 && pts[i].t >= ta; i--) if (pts[i].t <= tb && pts[i].h !== null) out.push(pts[i].h); return out; }
+function ctxStart() {
+  const now = Date.now();
+  /* resting distance just before: median of the last 20 s of valid readings */
+  ctxs.push({ t0: now, t1: null, before: median(validBetween(now - 20000, now)), closest: null, after: null });
+  ctxOn = true; send('u'); lastRateReq = now;
+  renderCtx();
+}
+function ctxEnd() {
+  if (!ctxOn) return;
+  ctxs[ctxs.length - 1].t1 = Date.now();
+  ctxOn = false; send('i'); lastRateReq = Date.now();
+  renderCtx();
+}
+function ctxTick() {
+  const now = Date.now();
+  if (ctxOn && now - ctxs[ctxs.length - 1].t0 > CTX_AUTO_END_S * 1000) ctxEnd();
+  /* resting distance after: median of valid readings 10 to 40 s after the end */
+  for (const c of ctxs) if (c.t1 !== null && c.after === null && now - c.t1 > 40000) {
+    const m = median(validBetween(c.t1 + 10000, c.t1 + 40000)); c.after = m === null ? NaN : m;
+  }
+}
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.round(s) % 60).padStart(2, '0');
+const mm = (v, sign) => (v === null || !isFinite(v)) ? '--' : (sign && v > 0 ? '+' : '') + v.toFixed(1);
+function renderCtx() {
+  const b = $('btnCtx'), now = Date.now();
+  b.disabled = !connected && !ctxOn;
+  b.classList.toggle('on', ctxOn);
+  b.textContent = ctxOn ? 'Contraction ended  (' + mmss((now - ctxs[ctxs.length - 1].t0) / 1000) + ')' : 'Contraction started';
+  if (!ctxs.length) { $('ctxTable').innerHTML = ''; $('ctxSummary').textContent = 'None recorded yet. Press the button when a contraction starts and again when it ends.'; return; }
+  const done = ctxs.filter(c => c.t1 !== null);
+  let sum = ctxs.length + ' recorded';
+  if (done.length) sum += ' · average length ' + mmss(done.reduce((a, c) => a + (c.t1 - c.t0), 0) / done.length / 1000);
+  if (ctxs.length > 1) sum += ' · average interval ' + mmss((ctxs[ctxs.length - 1].t0 - ctxs[0].t0) / (ctxs.length - 1) / 1000);
+  $('ctxSummary').textContent = sum;
+  let h = '<tr><th>#</th><th>Start</th><th>Length</th><th>Interval</th><th title="Furthest the magnet moved toward the sensor during the contraction">Advance mm</th><th title="Change in resting distance from before to after; positive is closer">Net mm</th></tr>';
+  for (let i = ctxs.length - 1; i >= 0; i--) {
+    const c = ctxs[i], t = new Date(c.t0);
+    const adv = (c.before !== null && c.closest !== null) ? c.before - c.closest : null;
+    const net = (c.before !== null && c.after !== null && isFinite(c.after)) ? c.before - c.after : null;
+    h += '<tr><td>' + (i + 1) + '</td><td>' + t.toTimeString().slice(0, 8) + '</td><td>' + (c.t1 === null ? 'now' : mmss((c.t1 - c.t0) / 1000)) +
+         '</td><td>' + (i ? mmss((c.t0 - ctxs[i - 1].t0) / 1000) : '--') + '</td><td>' + mm(adv, true) + '</td><td>' +
+         (c.t1 !== null && c.after === null ? '…' : mm(net, true)) + '</td></tr>';
+  }
+  $('ctxTable').innerHTML = h;
+}
+$('btnCtx').onclick = () => ctxOn ? ctxEnd() : ctxStart();
+
+/* ------------------------------- display -------------------------------- */
+function chip(id, text, cls) { const e = $(id); e.textContent = text; e.className = 'chip' + (cls ? ' ' + cls : ''); }
+function renderChips() {
+  chip('cUsb', connected ? 'USB: connected' : 'USB: off', connected ? 'good' : '');
+  const linkFresh = link && Date.now() - lastLms < 3000;
+  if (!connected || !linkFresh) chip('cLink', 'Radio: --');
+  else if (!link.up) chip('cLink', 'Radio: no sensor', 'bad');
+  else {
+    const loss = link.pk + link.lost > 0 ? 100 * link.lost / (link.pk + link.lost) : 0;
+    const txt = 'Radio: ' + (link.rssi ? link.rssi + ' dBm, ' : '') + loss.toFixed(loss < 10 ? 1 : 0) + '% lost';
+    chip('cLink', txt, (link.rssi && link.rssi < -80) || loss > 10 ? 'warn' : 'good');
+  }
+  const fresh = last && Date.now() - lastPms < staleMs();
+  if (!fresh) { chip('cBg', 'Background: --'); chip('cCal', 'Calibration: --'); chip('cConf', 'Confidence: --'); return; }
+  chip('cBg', last.bg ? 'Background: set' : 'Background: not set', last.bg ? 'good' : 'warn');
+  chip('cCal', last.cal === 2 ? 'Calibration: 2-point, offset ' + (last.off >= 0 ? '+' : '') + last.off.toFixed(1) + ' mm'
+             : last.cal === 1 ? 'Calibration: 1-point' : 'Calibration: none', last.cal === 2 ? 'good' : 'warn');
+  chip('cConf', 'Confidence: ' + (last.valid ? Math.round(last.conf * 100) + '%' : '--'),
+       last.valid && last.conf < 0.3 ? 'warn' : '');
+}
+function render() {
+  const fresh = last && Date.now() - lastPms < staleMs();
+  const d = $('dist'), st = $('state');
+  let text = '', cls = '';
+  if (!connected)            text = 'Not connected';
+  else if (!fresh)         { text = link && Date.now() - lastLms < 3000 && !link.up ? 'No signal from sensor unit' : 'Waiting for data'; cls = 'warn'; }
+  else if (last.cal === 0) { text = 'Not calibrated: open Setup'; cls = 'warn'; }
+  else if (!last.valid && last.nSat > 0) { text = 'Too close: sensor saturated'; cls = 'bad'; }
+  else if (!last.valid)    { text = 'No magnet detected'; cls = 'warn'; }
+  else if (last.nSat > 0)  { text = 'Near the close limit'; cls = 'warn'; }
+  else if (last.conf < 0.3){ text = 'Weak signal'; cls = 'warn'; }
+  else                     { text = 'Tracking'; cls = 'good'; }
+  st.textContent = text; st.className = cls;
+  const show = connected && fresh && last.valid;
+  d.textContent = show ? last.h.toFixed(1) : '--';
+  d.className = show ? '' : 'stale';
+  $('confbar').style.width = (show ? Math.round(last.conf * 100) : 0) + '%';
+  $('axisName').textContent = fresh ? (AXES[last.axis] || '--') : '--';
+  if (fresh) {
+    let s = '';
+    for (let k = 0; k < last.n; k++)
+      s += 'sensor ' + k + '   ' + last.B[k].toFixed(1).padStart(7) + ' uT   ' +
+           (last.hs[k] === null ? '    --' : last.hs[k].toFixed(1).padStart(6) + ' mm') + '\n';
+    $('sens').textContent = s;
+  }
+  ctxTick(); renderCtx();
+  renderChips();
+  drawPlot();
+  $('npts').textContent = pts.length ? pts.length + ' samples' : '';
+}
+
+/* --------------------------------- plot --------------------------------- */
+const cv = $('plot'), cx = cv.getContext('2d');
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function niceStep(range, target) {
+  const raw = range / target, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+}
+function drawPlot() {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.clearRect(0, 0, W, H);
+  const L = 44, R = 10, T = 10, B = 26, pw = W - L - R, ph = H - T - B;
+  const ink = css('--muted'), grid = css('--line');
+  const now = pts.length ? Math.max(Date.now(), pts[pts.length - 1].t) : Date.now();
+  const t0 = windowS ? now - windowS * 1000 : (pts.length ? pts[0].t : now - 60000);
+  const span = Math.max(now - t0, 10000);
+  let i0 = 0;
+  if (windowS) { let lo = 0, hi = pts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (pts[m].t < t0) lo = m + 1; else hi = m; } i0 = lo; }
+  let lo = Infinity, hi = -Infinity;
+  for (let i = i0; i < pts.length; i++) { const h = pts[i].h; if (h !== null) { if (h < lo) lo = h; if (h > hi) hi = h; } }
+  if (!isFinite(lo)) { lo = 0; hi = 150; }
+  let pad = Math.max(5, (hi - lo) * 0.1); lo = Math.max(0, lo - pad); hi = hi + pad;
+  const step = niceStep(hi - lo, 5); lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const X = t => L + (t - t0) / span * pw, Y = h => T + (hi - h) / (hi - lo) * ph;
+
+  cx.font = '12px system-ui, sans-serif'; cx.fillStyle = ink; cx.strokeStyle = grid; cx.lineWidth = 1;
+  cx.textAlign = 'right'; cx.textBaseline = 'middle';
+  for (let v = lo; v <= hi + 1e-6; v += step) {
+    const y = Math.round(Y(v)) + .5; cx.beginPath(); cx.moveTo(L, y); cx.lineTo(W - R, y); cx.stroke();
+    cx.fillText(String(Math.round(v * 10) / 10), L - 6, y);
+  }
+  cx.textAlign = 'center'; cx.textBaseline = 'top';
+  const spanS = span / 1000, tstep = niceStep(spanS, 4);
+  for (let s = 0; s <= spanS; s += tstep) {
+    const x = Math.round(W - R - s / spanS * pw) + .5;
+    cx.beginPath(); cx.moveTo(x, T); cx.lineTo(x, T + ph); cx.stroke();
+    const lab = s === 0 ? 'now' : (tstep >= 60 ? '-' + Math.round(s / 60) + ' min' : '-' + Math.round(s) + ' s');
+    if (x > L + 24) cx.fillText(lab, Math.min(x, W - R - 12), T + ph + 6);
+  }
+  cx.save(); cx.translate(12, T + ph / 2); cx.rotate(-Math.PI / 2); cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  cx.fillText('mm', 0, 0); cx.restore();
+
+  /* contraction periods as shaded bands */
+  cx.fillStyle = CTX_COLOR;
+  for (const c of ctxs) {
+    const a = Math.max(c.t0, t0), b = Math.min(c.t1 === null ? now : c.t1, now);
+    if (b > a) cx.fillRect(X(a), T, Math.max(1, X(b) - X(a)), ph);
+  }
+  /* line: break at missing samples and at gaps longer than 6 s */
+  const n = pts.length - i0, stride = Math.max(1, Math.floor(n / (pw * 2)));
+  cx.strokeStyle = css('--plot'); cx.lineWidth = 2; cx.lineJoin = 'round'; cx.beginPath();
+  let pen = false, prevT = 0;
+  for (let i = i0; i < pts.length; i += stride) {
+    const p = pts[i];
+    if (p.h === null || (pen && p.t - prevT > 6000 * stride)) { pen = false; if (p.h === null) continue; }
+    const x = X(p.t), y = Y(p.h);
+    if (pen) cx.lineTo(x, y); else cx.moveTo(x, y);
+    pen = true; prevT = p.t;
+  }
+  cx.stroke();
+  /* saturation marks along the bottom edge */
+  cx.fillStyle = css('--bad');
+  for (let i = i0; i < pts.length; i += stride) if (pts[i].s > 0) cx.fillRect(X(pts[i].t) - 1, T + ph - 4, 2, 4);
+  if (!pts.length) { cx.fillStyle = ink; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('No data yet', L + pw / 2, T + ph / 2); }
+}
+
+/* ------------------------------- controls ------------------------------- */
+async function keepAwake() { try { if ('wakeLock' in navigator && connected) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+
+async function connect(forceUsb) {
+  showMsg('');
+  const demo = new URLSearchParams(location.search).has('demo');
+  let t;
+  if (demo) t = new DemoTransport();
+  else if ('serial' in navigator && !forceUsb) t = new SerialTransport();
+  else if ('usb' in navigator) t = new UsbCdcTransport();
+  else { showMsg('This browser cannot talk to USB devices. Use Chrome on Android or on a computer, and open the page over https.'); return; }
+  try { await t.open(); }
+  catch (e) {
+    connect.tryUsb = false;
+    const android = /Android/i.test(navigator.userAgent);
+    if (e.name === 'NotFoundError') {            /* picker closed, or nothing listed */
+      /* The second method (WebUSB) only works where the system has no serial
+       * driver of its own holding the dongle, which in practice means Android. */
+      if (!forceUsb && t instanceof SerialTransport && 'usb' in navigator && android) {
+        showMsg('No device chosen. If the dongle was not listed, press Connect again to try the other USB method.');
+        connect.tryUsb = true;
+      } else {
+        showMsg('No device chosen. Close any other program using the dongle (such as a serial monitor), then press Connect and pick its port.');
+      }
+      return;
+    }
+    if (e.name === 'NetworkError' || e.name === 'InvalidStateError')
+      showMsg('Could not open the dongle. Another program may be using it (such as a serial monitor): close it and press Connect again.');
+    else showMsg('Could not open the dongle: ' + e.message);
+    return;
+  }
+  tr = t; connected = true; rxbuf = ''; last = null; link = null; sendChain = Promise.resolve(); connect.tryUsb = false;
+  $('btnConnect').textContent = 'Disconnect'; $('btnConnect').classList.remove('primary');
+  log('connected (' + t.name + ')');
+  keepAwake(); render();
+  lastMreq = 0; requestMachine(); lastRateReq = 0;
+  t.readLoop(onBytes).catch(e => log('link error: ' + e.message)).finally(() => { if (tr === t) disconnect(true); });
+}
+async function disconnect(lost) {
+  const t = tr; tr = null; connected = false;
+  if (ctxOn) { ctxs[ctxs.length - 1].t1 = Date.now(); ctxOn = false; }
+  if (t) await t.close();
+  try { if (wakeLock) await wakeLock.release(); } catch (e) {} wakeLock = null;
+  $('btnConnect').textContent = 'Connect'; $('btnConnect').classList.add('primary');
+  if (lost) showMsg('USB connection lost. Check the cable and press Connect.');
+  log('disconnected'); render();
+}
+$('btnConnect').onclick = () => connected ? disconnect(false) : connect(!!connect.tryUsb);
+
+document.querySelectorAll('button[data-cmd]').forEach(b => b.onclick = () => send(b.dataset.cmd));
+function calPoint(letter, inputId) {
+  const v = parseFloat($(inputId).value);
+  if (!(v > 0 && v <= 400)) { showMsg('Enter a height between 1 and 400 mm.'); return; }
+  showMsg(''); send(letter + v);
+}
+$('btnC1').onclick = () => calPoint('c', 'h1');
+$('btnC2').onclick = () => calPoint('k', 'h2');
+$('win').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  windowS = +b.dataset.s; document.querySelectorAll('#win button').forEach(x => x.classList.toggle('on', x === b)); drawPlot();
+};
+$('btnClear').onclick = () => { if (!pts.length || confirm('Clear all recorded samples and contractions?')) { if (ctxOn) ctxEnd(); pts = []; ctxs = []; render(); } };
+$('btnCsv').onclick = () => {
+  if (!pts.length) return;
+  const rows = ['time_iso,elapsed_s,distance_mm,confidence,saturated_sensors,contraction'];
+  const t0 = pts[0].t;
+  for (const p of pts) rows.push([new Date(p.t).toISOString(), ((p.t - t0) / 1000).toFixed(2), p.h === null ? '' : p.h.toFixed(1), p.c.toFixed(2), p.s, p.x].join(','));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/csv' }));
+  a.download = 'labourpro_' + new Date(t0).toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+window.addEventListener('resize', drawPlot);
+setInterval(render, 1000);            /* keeps the stale indicators and time axis moving */
+render();
+if (!('serial' in navigator) && !('usb' in navigator) && !new URLSearchParams(location.search).has('demo'))
+  showMsg('This browser cannot talk to USB devices. Use Chrome on Android or on a computer, and open the page over https.');
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
